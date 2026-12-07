@@ -149,19 +149,3 @@ Multi-stage, non-root, pinned. `.env.example`. Compose passes provider config + 
 ## Cloud deploy (Azure Container Apps preferred / AWS)
 
 Build image → push to registry → deploy. **Azure Container Apps**: `az containerapp create --image ... --target-port 8000 --env-vars ...`; secrets via **Key Vault** `--secrets` + `keyvaultref`. **AWS**: App Runner / ECS Fargate; secrets via **Secrets Manager**. Expose `/health`. Env: see `.env.example`. **Not executed here; documented.**
-
-## Reused vs new
-
-**Reused (ported logic; no secrets copied):**
-- `nascript/extract_job_descriptions.py` + `nascript/generate_resumes.py`: job ingestion, **Greenhouse/Lever** APIs + strict scraping, **job-id**, `safe_filename_part`, UTF-8, CSV patterns, **atomic writes**, Gemini/ResumeKit ideas.
-- `Resumekit/resumekit-api`: FastAPI + PDF compile + `/api/v1/ingest/job-description` + `/audit` patterns; resume parsing/targeted resume.
-- `Resumekit/resumekit-client` (Kotlin): reference.
-- `ATS-Resume-Scanner`: Gemini ATS scanner + Streamlit prompts/UI ideas.
-- `autobotjob-main`: Telegram job-URL source (optional).
-- Candidate facts source: resume + GitHub repos/profile; verified-vs-claimed flags. (e.g. `nascript/Job_skills_extracted.md`, `github_gopalkholade_dump.md`, `github_repos.json`.)
-
-**New:** LangGraph multi-agent orchestration + HITL, typed `AgentState`, hybrid RRF retrieval, no-fabrication grounding, FastAPI `/analyze`/`/approve`/`/trace`, Langfuse wrapper, QLoRA proof + benchmark, pytest evals (precision + hallucination), Docker + compose + CI. Mark reused/new honestly. No secrets.
-
-## Coding standards
-
-Python 3.11+; `from __future__ import annotations`; type hints; Pydantic v2; `src/` layout; pinned deps; `.env.example`; ruff + mypy; pytest + pytest-asyncio; deterministic seeds; no hallucination; honest reporting; scoped changes.
