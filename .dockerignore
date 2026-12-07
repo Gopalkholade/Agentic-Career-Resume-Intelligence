@@ -1,0 +1,23 @@
+# Keep the build context small and never send local secrets/artifacts.
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.env
+.env.*
+!.env.example
+.git/
+.gitignore
+.github/
+fine_tuning/data/
+fine_tuning/adapter/
+fine_tuning/results/
+*.safetensors
+*.bin
+*.pt
+*.ckpt
+*.egg-info/
+build/
+dist/

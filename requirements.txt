@@ -1,0 +1,15 @@
+# Pinned runtime dependencies (keep in sync with pyproject.toml [project.dependencies]).
+pydantic==2.14.4
+langgraph==0.2.76
+langchain-core==0.3.86
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+langfuse==2.60.10
+rank-bm25==0.2.2
+httpx==0.29.0
+reportlab==4.5.1
+python-dotenv==1.2.4
+sqlalchemy[asyncio]==2.1.9
+greenlet==3.5.6
+aiosqlite==0.20.0
+langgraph-checkpoint-sqlite==2.0.11

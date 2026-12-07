@@ -1,0 +1,96 @@
+# App + self-hosted Langfuse (+ Postgres DB). No real secrets committed.
+# Provide secrets via environment / .env (see .env.example). docker compose up
+name: agentic-resume
+
+services:
+  app:
+    build:
+      context: .
+      args:
+        # Set ACRI_EXTRAS=postgres,storage to build the production drivers into the image.
+        EXTRAS: ${ACRI_EXTRAS:-}
+    image: agentic-resume:local
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    environment:
+      APP_API_KEY: ${APP_API_KEY:-}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
+      LLM_PROVIDER: ${LLM_PROVIDER:-openai}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+      COHERE_API_KEY: ${COHERE_API_KEY:-}
+      AZURE_OPENAI_API_KEY: ${AZURE_OPENAI_API_KEY:-}
+      AZURE_OPENAI_ENDPOINT: ${AZURE_OPENAI_ENDPOINT:-}
+      AZURE_OPENAI_API_VERSION: ${AZURE_OPENAI_API_VERSION:-2024-06-01}
+      JOB_EXTRACTOR_PROVIDER: ${JOB_EXTRACTOR_PROVIDER:-}
+      JOB_EXTRACTOR_API_KEY: ${JOB_EXTRACTOR_API_KEY:-}
+      JOB_EXTRACTOR_MODEL: ${JOB_EXTRACTOR_MODEL:-}
+      JOB_EXTRACTOR_BASE_URL: ${JOB_EXTRACTOR_BASE_URL:-}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      LANGFUSE_HOST: ${LANGFUSE_HOST:-http://langfuse:3000}
+      ACRI_DB_BACKEND: ${ACRI_DB_BACKEND:-sqlite}
+      ACRI_SQLITE_PATH: ${ACRI_SQLITE_PATH:-/app/data/acri.sqlite3}
+      ACRI_DATABASE_URL: ${ACRI_DATABASE_URL:-}
+      ACRI_CHECKPOINTER_BACKEND: ${ACRI_CHECKPOINTER_BACKEND:-auto}
+      ACRI_STORAGE_BACKEND: ${ACRI_STORAGE_BACKEND:-local}
+      ACRI_LOCAL_STORAGE_DIR: ${ACRI_LOCAL_STORAGE_DIR:-/app/data/artifacts}
+      R2_ENDPOINT: ${R2_ENDPOINT:-}
+      R2_BUCKET: ${R2_BUCKET:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      R2_REGION: ${R2_REGION:-auto}
+      R2_PUBLIC_BASE_URL: ${R2_PUBLIC_BASE_URL:-}
+    volumes:
+      - acri-data:/app/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+    depends_on:
+      - langfuse
+
+  langfuse:
+    image: langfuse/langfuse:2.60.0
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgresql://langfuse:${LANGFUSE_DB_PASSWORD:?set LANGFUSE_DB_PASSWORD}@langfuse-db:5432/langfuse
+      NEXTAUTH_URL: ${NEXTAUTH_URL:-http://localhost:3000}
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:?set NEXTAUTH_SECRET}
+      SALT: ${SALT:?set SALT}
+      ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY:?set LANGFUSE_ENCRYPTION_KEY}
+    depends_on:
+      langfuse-db:
+        condition: service_healthy
+
+  langfuse-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: langfuse
+      POSTGRES_PASSWORD: ${LANGFUSE_DB_PASSWORD:?set LANGFUSE_DB_PASSWORD}
+      POSTGRES_DB: langfuse
+    volumes:
+      - langfuse-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U langfuse -d langfuse"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  langfuse-db-data:
+  acri-data:

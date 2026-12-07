@@ -1,0 +1,30 @@
+[
+  {
+    "job_description": "Senior Python Engineer at Acme\nRequired: Python, FastAPI, Docker, SQL\nPreferred: LangGraph, RAG\n5+ years experience\nBachelor in Computer Science",
+    "gold": {
+      "required_skills": ["Python", "FastAPI", "Docker", "SQL"],
+      "preferred_skills": ["LangGraph", "RAG"],
+      "title": "Senior Python Engineer at Acme",
+      "company": "Acme",
+      "seniority": "senior",
+      "years_experience": 5
+    }
+  },
+  {
+    "job_description": "Machine Learning Engineer\nRequirements: Python, PyTorch, scikit-learn, MLflow\nPreferred: Langfuse, Docker\n3 years experience",
+    "gold": {
+      "required_skills": ["Python", "PyTorch", "scikit-learn", "MLflow"],
+      "preferred_skills": ["Langfuse", "Docker"],
+      "seniority": "unknown",
+      "years_experience": 3
+    }
+  },
+  {
+    "job_description": "Junior Data Engineer\nRequired: SQL, Python, Airflow, dbt\nPreferred: Snowflake\nBachelor in Data Science",
+    "gold": {
+      "required_skills": ["SQL", "Python", "Airflow", "dbt"],
+      "preferred_skills": ["Snowflake"],
+      "seniority": "junior"
+    }
+  }
+]

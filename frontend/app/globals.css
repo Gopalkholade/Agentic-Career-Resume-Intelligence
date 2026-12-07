@@ -1,0 +1,472 @@
+@import "tailwindcss";
+
+@theme {
+  --color-canvas: #09090b;
+  --color-panel: #121215;
+  --color-panel-2: #111827;
+  --color-line: #27272a;
+  --color-agent: #6366f1;
+  --color-agent-soft: #a5b4fc;
+  --color-match: #10b981;
+  --color-warn: #f59e0b;
+  --color-danger: #f43f5e;
+  --color-paper: #ffffff;
+  --color-ink: #111827;
+  --color-foreground: #fafafa;
+  --color-muted-foreground: #a1a1aa;
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+
+  --animate-shimmer: shimmer 1.8s linear infinite;
+  --animate-scan: scan 5s linear infinite;
+  --animate-pulse-soft: pulse-soft 2.4s ease-in-out infinite;
+}
+
+:root {
+  color-scheme: dark;
+  --bg-canvas: #09090b;
+  --bg-panel: #121215;
+  --bg-panel-2: #111827;
+  --border-subtle: #27272a;
+  --accent-agent: #6366f1;
+  --status-match: #10b981;
+  --status-warn: #f59e0b;
+  --status-diff-del: #f43f5e;
+  --paper-surface: #ffffff;
+}
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+    overflow: hidden;
+  }
+
+  body {
+    background: var(--bg-canvas);
+    color: #fafafa;
+    font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  * {
+    border-color: var(--border-subtle);
+  }
+
+  ::selection {
+    background: rgba(99, 102, 241, 0.35);
+    color: #fff;
+  }
+
+  button,
+  a,
+  input,
+  textarea,
+  select {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #3f3f46 transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background: #333338;
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background-clip: padding-box;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background: #4a4a52;
+    background-clip: padding-box;
+    border: 2px solid transparent;
+  }
+
+  input[type="range"].ui-slider::-webkit-slider-thumb {
+    appearance: none;
+    width: 13px;
+    height: 13px;
+    border-radius: 999px;
+    background: #fafafa;
+    border: 2px solid var(--accent-agent);
+    box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.18);
+    cursor: pointer;
+  }
+
+  input[type="range"].ui-slider::-moz-range-thumb {
+    width: 13px;
+    height: 13px;
+    border-radius: 999px;
+    background: #fafafa;
+    border: 2px solid var(--accent-agent);
+    cursor: pointer;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Workspace chrome                                                    */
+/* ------------------------------------------------------------------ */
+
+.app-grid {
+  background-color: #09090b;
+  background-image:
+    radial-gradient(ellipse 80% 50% at 50% -20%, rgba(99, 102, 241, 0.09), transparent 70%),
+    linear-gradient(rgba(255, 255, 255, 0.016) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.016) 1px, transparent 1px);
+  background-size: 100% 100%, 48px 48px, 48px 48px;
+}
+
+.panel-surface {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.018), transparent 90px),
+    var(--bg-panel);
+}
+
+.glow-agent {
+  box-shadow: 0 0 0 1px rgba(99, 102, 241, 0.18), 0 12px 36px -18px rgba(99, 102, 241, 0.55);
+}
+
+.diff-add {
+  background: rgba(16, 185, 129, 0.1);
+  box-shadow: inset 2px 0 0 rgba(16, 185, 129, 0.75);
+}
+
+.diff-del {
+  background: rgba(244, 63, 94, 0.08);
+  box-shadow: inset 2px 0 0 rgba(244, 63, 94, 0.6);
+}
+
+.diff-edit {
+  background: rgba(99, 102, 241, 0.09);
+  box-shadow: inset 2px 0 0 rgba(99, 102, 241, 0.7);
+}
+
+.animate-in {
+  animation: fade-slide 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.dot-pulse {
+  position: relative;
+}
+
+.dot-pulse::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  opacity: 0;
+  animation: ring 1.9s ease-out infinite;
+}
+
+.shimmer {
+  background: linear-gradient(
+    100deg,
+    rgba(255, 255, 255, 0.02) 30%,
+    rgba(255, 255, 255, 0.07) 48%,
+    rgba(255, 255, 255, 0.02) 66%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.8s linear infinite;
+}
+
+.scanline {
+  position: relative;
+  overflow: hidden;
+}
+
+.scanline::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  height: 24px;
+  background: linear-gradient(180deg, transparent, rgba(99, 102, 241, 0.12), transparent);
+  animation: scan 4.5s linear infinite;
+  pointer-events: none;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.text-gradient {
+  background: linear-gradient(100deg, #fafafa 10%, #c7d2fe 55%, #818cf8 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.kbd-grid {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.14) 0.6px, transparent 0.6px);
+  background-size: 12px 12px;
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes scan {
+  0% {
+    transform: translateY(-30px);
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  90% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(1100px);
+    opacity: 0;
+  }
+}
+
+@keyframes pulse-soft {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes fade-slide {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ring {
+  0% {
+    transform: scale(0.7);
+    opacity: 0.65;
+  }
+  100% {
+    transform: scale(1.8);
+    opacity: 0;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Resume typefaces                                                    */
+/* ------------------------------------------------------------------ */
+
+/* Bundled SIL OFL fonts, mirrored in src/agent/assets/fonts so the browser
+   preview and the ReportLab PDF render the same glyphs. */
+@font-face {
+  font-family: 'Lato';
+  src: url('/fonts/Lato-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Lato';
+  src: url('/fonts/Lato-Bold.ttf') format('truetype');
+  font-weight: 600 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Carlito';
+  src: url('/fonts/Carlito-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Carlito';
+  src: url('/fonts/Carlito-Bold.ttf') format('truetype');
+  font-weight: 600 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'PT Serif';
+  src: url('/fonts/PT_Serif-Web-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'PT Serif';
+  src: url('/fonts/PT_Serif-Web-Bold.ttf') format('truetype');
+  font-weight: 600 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Crimson Text';
+  src: url('/fonts/CrimsonText-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Crimson Text';
+  src: url('/fonts/CrimsonText-Bold.ttf') format('truetype');
+  font-weight: 600 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ------------------------------------------------------------------ */
+/* Paper preview                                                       */
+/* ------------------------------------------------------------------ */
+
+.resume-paper {
+  container-type: inline-size;
+  background: #ffffff;
+  color: #18181b;
+  /* Explicit word spacing, no discretionary ligatures: keeps the text layer
+     copy-paste clean for ATS parsers. */
+  font-kerning: normal;
+  font-variant-ligatures: none;
+  font-feature-settings: 'liga' 0, 'clig' 0, 'calt' 0;
+  -webkit-font-smoothing: antialiased;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.25),
+    0 24px 60px -24px rgba(0, 0, 0, 0.8),
+    0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.resume-paper .paper-rule {
+  height: 1px;
+  background: #e4e4e7;
+}
+
+.page-cutoff {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1.5px dashed rgba(244, 63, 94, 0.75);
+  pointer-events: none;
+  z-index: 5;
+}
+
+.page-cutoff span {
+  position: absolute;
+  right: 8px;
+  top: -16px;
+  border-radius: 4px;
+  background: #f43f5e;
+  color: #fff;
+  padding: 1px 5px;
+  font-family: var(--font-mono);
+  font-size: 7px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ats-xray {
+  background:
+    radial-gradient(ellipse 70% 40% at 50% 0%, rgba(16, 185, 129, 0.06), transparent 70%),
+    #08080a;
+}
+
+/* ------------------------------------------------------------------ */
+/* Print (demo export)                                                 */
+/* ------------------------------------------------------------------ */
+
+.print-only {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: letter;
+    margin: 0.55in;
+  }
+
+  html,
+  body {
+    overflow: visible !important;
+    background: #fff !important;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  .print-only {
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    width: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .print-only,
+  .print-only * {
+    visibility: visible !important;
+  }
+
+  /* Unwrap the fit-to-width transform so the printer sees the real page. */
+  .paper-scroll,
+  .paper-stage,
+  .paper-scale-wrap,
+  .paper-transform {
+    position: static !important;
+    overflow: visible !important;
+    width: auto !important;
+    height: auto !important;
+    max-width: none !important;
+    transform: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  #resume-paper {
+    position: absolute !important;
+    inset: 0 !important;
+    width: auto !important;
+    min-height: 0 !important;
+    box-shadow: none !important;
+  }
+
+  .page-cutoff,
+  .no-print {
+    display: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
