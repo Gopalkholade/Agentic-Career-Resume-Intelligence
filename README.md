@@ -351,4 +351,4 @@ actually exercised.
   system.
 - The frontend proxy is not a substitute for application authentication.
 - The fact-grounding and evaluation mechanisms reduce hallucinations but do not mathematically
-  guarantee that every provider, user edit, or browser display is factually correct.
+  guarantee that every provider, user edit, or browser display is factually correct..
