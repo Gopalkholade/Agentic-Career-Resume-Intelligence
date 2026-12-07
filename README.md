@@ -1,151 +1,354 @@
 # Agentic Career & Resume Intelligence
 
-Single production-grade repository upgrading **Resumekit / ATS-Resume-Scanner / autobotjob-main** into an **agentic multi-agent** system:
-ingest job descriptions, extract structured requirements, match against a candidate profile with **hybrid retrieval (dense vector + BM25 + RRF)**,
-identify **skill gaps**, generate a **tailored resume + cover letter** grounded only in verified facts, with **human-in-the-loop approval**.
+An agentic, fact-grounded resume tailoring system that combines LangGraph orchestration,
+hybrid retrieval, structured LLM extraction, durable human approvals, and a Next.js
+TypeUI-style workbench.
 
-Follows `Guide/copilot-instructions.md` + `Guide/project-flow.md`. Achievements ledger: `Guide/updates.txt`.
+The system turns a job description or job URL and a candidate resume/fact ledger into:
 
-## Status (honest)
+- structured job requirements;
+- matched, partially matched, and missing skills;
+- evidence-backed skill-gap analysis;
+- a tailored resume and cover letter;
+- a reviewable PDF export gated by human approval.
 
-- **Built:** typed Pydantic v2 schemas; LangGraph `StateGraph`; 4 required nodes; `interrupt()` human-in-the-loop; **durable checkpoints, app database, and artifact storage**; pure testable nodes; hybrid retrieval; no-fabrication grounding; FastAPI (`/analyze`, `/approve`, `/finalize/{id}`, `/trace/{id}`, `/sessions`, `/artifacts/{id}`, `/health`); job ingestion (Greenhouse/Lever + text, ported `safe_filename`/`extract_job_id`/`clean_text`/`html_to_text`/atomic-write); CandidateFact store; optional LLM client + Langfuse wrapper; QLoRA/PEFT scripts; offline evals; Docker; CI.
-- **Verified in this environment:** `ruff check`, `ruff format --check`, `mypy src`, `pytest -q` (81 tests incl. evals), `python -m eval.run`. No secrets committed.
-- **NOT verified here:** Docker build (no Docker daemon checked), `docker compose up`, self-hosted Langfuse runtime, real LLM calls (no keys), **QLoRA fine-tuning was NOT run** (no GPU + no `.[finetune]` + no model download); **no fine-tuned-vs-base numbers are fabricated**. `fine_tuning/results.md` says NOT_RUN. CI YAML added but not run on GitHub.
+Candidate output is grounded in verified or claimed candidate facts supplied to the system.
+The generator records ungrounded fields rather than silently inventing experience or employers.
 
-## Architecture
+## Repository layout
 
+| Path | Purpose |
+| --- | --- |
+| `src/agent/` | LangGraph pipeline, schemas, retrieval, LLM clients, persistence, storage, and API |
+| `frontend/` | Next.js/React/TypeScript human-in-the-loop workbench |
+| `tests/` | Unit and integration tests |
+| `evals/` | Extraction, hallucination, schema, and regression evaluations |
+| `fine_tuning/` | QLoRA dataset, training, inference, and benchmark scripts |
+| `Guide/` | Architecture, implementation, and project guidance |
+| `Dockerfile` | Multi-stage, non-root Python 3.11 backend image |
+| `docker-compose.yml` | Backend, self-hosted Langfuse, and Langfuse Postgres |
+
+## Pipeline
+
+```text
+Job description or URL
+        |
+        v
+JobRequirementExtractor
+        |
+        v
+SkillGapSemanticMatcher  <--- CandidateFact ledger / resume facts
+        |                       dense vectors + BM25 + RRF
+        v
+TailoredResumeCoverLetterGenerator
+        |
+        v
+HumanInTheLoopApproval
+        |
+        +-- pending: LangGraph interrupt() waits for a decision
+        +-- rejected: trace remains rejected
+        +-- approved: PDF export becomes available
 ```
-JobRequirementExtractor → SkillGapSemanticMatcher → TailoredResumeCoverLetterGenerator → HumanInTheLoopApproval
-        structured JSON                hybrid dense+BM25 RRF                 grounded only in verified facts       interrupt()
-        (no invented fields)            matched/missing/partial + evidence    Markdown + structured JSON + PDF      checkpoint + edit-and-resume
-```
 
-- **JobRequirementExtractor** output schema: `{ title, company, required_skills[], preferred_skills[], responsibilities[], seniority, years_experience, education[], certifications[], keywords[], domain }`, `extra="forbid"`, schema-validated, no invented fields. **Provider-backed + wired** in graph (`job_requirement_extractor_async`): any major provider (see LLM providers); `JOB_EXTRACTOR_PROVIDER` / `JOB_EXTRACTOR_MODEL` / `JOB_EXTRACTOR_BASE_URL`; optional QLoRA-served; schema-validate + one retry; **deterministic fallback** `job_requirement_extractor` when unconfigured or invalid. Fine-tuned model id honored.
-- **SkillGapSemanticMatcher** hybrid retrieval over `CandidateFact[]`; Reciprocal Rank Fusion; emits `matched_skills`, `missing_skills`, `partial_skills`, `match_score`, `evidence`. Matches require evidence; nothing invented. Verified facts are preferred; claimed facts are used only when no verified facts exist. Set `EMBEDDING_MODEL` + install `.[semantic]` to use real sentence-transformer embeddings; otherwise it uses a deterministic hashing embedder.
-- **TailoredResumeCoverLetterGenerator** uses **verified** facts + retrieved evidence only; no invented experience/employers/skills; `ungrounded_flags`; structured JSON → Markdown → PDF (`render_pdf_bytes`). Skill bullets are relevance-filtered to the matched requirements. PDF layout uses ReportLab Platypus with **embedded SIL OFL typefaces** (Lato default, plus Carlito, PT Serif, Crimson Text); ligature substitution is disabled so ATS text extraction stays exact.
-- **HumanInTheLoopApproval** `interrupt()` before final output / file writes / external APIs; explicit approval; edit-and-resume; durable checkpoints (SQLite locally, Postgres in production). Final PDF is gated by `GET /finalize/{id}` and returns `409` until approval.
+### Processing stages
 
-## Run
+1. **JobRequirementExtractor** normalizes the posting into Pydantic-validated
+   `JobRequirements`. A provider-backed extractor is used when configured; otherwise the
+   deterministic fallback is used.
+2. **SkillGapSemanticMatcher** searches candidate facts with BM25 and optional dense
+   embeddings, merges rankings with reciprocal rank fusion, and records evidence.
+3. **TailoredResumeCoverLetterGenerator** produces structured resume/cover-letter JSON,
+   Markdown, grounded fact IDs, and ungrounded flags.
+4. **HumanInTheLoopApproval** pauses before completion or export using `interrupt()`.
+   Approval, rejection, and reviewer edits are resumed through the same persisted graph state.
+
+### Grounding and rendering
+
+- `CandidateFact` records can be verified or claimed.
+- Retrieval prefers verified evidence and falls back to claimed evidence only when needed.
+- Generated resume bullets are relevance-filtered against matched requirements.
+- The optional `ACRI_STYLE_PASS` changes cover-letter boilerplate only; it does not modify
+  facts, resume bullets, grounded IDs, or ungrounded flags.
+- ReportLab PDF rendering is fact-neutral with respect to approved content. Layout choices
+  include Lato, Carlito, PT Serif, and Crimson Text, with modern, executive, or academic
+  templates.
+
+## Backend quick start
+
+Requirements:
+
+- Python 3.11+
+- Git
+- Optional Node.js/npm 20+ for the frontend
 
 ```bash
 python -m venv .venv
-# Windows: .venv\Scripts\activate
-pip install -e ".[dev]"
-cp .env.example .env   # no real secrets
+# Windows
+.venv\Scripts\activate
+# macOS/Linux
+# source .venv/bin/activate
 
-python -m agent.api.app                 # FastAPI on :8000  (also `uvicorn agent.api.app:app`)
+python -m pip install --upgrade pip
+python -m pip install -e ".[dev]"
+copy .env.example .env       # Windows
+# cp .env.example .env       # macOS/Linux
+
+python -m agent.api.app
 ```
 
-`POST /analyze` `{job_description|job_url, resume_text|candidate_facts}` → runs graph → **waits for approval**.
-`POST /approve` `{trace_id, approved, edits?, reviewer?}` → resumes.
-`GET /finalize/{id}` → approved PDF (`409` before approval). Optional layout query params (never content): `font=lato|carlito|pt-serif|crimson-text` (default `lato`), `template=modern|executive|academic` (default `modern`), `scale=8.5..13` (default `10`). Also `GET /trace/{id}`, `GET /health`.
-`GET|PUT|DELETE /sessions[/{id}]` → durable workspace snapshots; `GET /artifacts/{id}` → stored exports.
+The API listens on `http://127.0.0.1:8000` by default. Interactive documentation is available
+at `http://127.0.0.1:8000/docs`.
 
-Set `APP_API_KEY` to require `X-API-Key` on every endpoint except `/health`. `/analyze` rejects non-HTTP(S), localhost, private-IP, and single-label job URLs, and revalidates redirects.
+On first startup, the local runtime creates `data/acri.sqlite3` and `data/artifacts/`.
 
-On first start the app creates `data/acri.sqlite3` and `data/artifacts/` (git-ignored). The frontend keeps `localStorage` as an instant offline cache and syncs non-demo sessions with the backend when `/health` succeeds.
+## Frontend quick start
 
-Frontend: `frontend/` is a Next.js + TypeScript + Tailwind workbench that calls `/analyze` with resume text plus structured `candidate_facts`, renders the trace/match/evidence/preview, freezes review after the server records a decision, posts `/approve`, and gates PDF export behind `/finalize`. See `frontend/README.md` and `frontend/DESIGN.md`.
-
-## Optional style pass (fact-preserving)
-
-`ACRI_STYLE_PASS=true` enables a deterministic, offline pass that varies the cover letter's **boilerplate** phrasing (opening, skill/project prefix, closing). Resume bullets, `grounded_fact_ids`, and `ungrounded_flags` are never touched. `apply_cosmetic_pass(generation, proposed_cover_letter_markdown=...)` also accepts an external rewrite, but only if it introduces no new proper noun/number and preserves the cover-letter structure; otherwise the original text is returned unchanged. This is a readability pass, **not** an AI-detector evader — detectors are unreliable and are not a standard resume screening step.
-
-Rendering fixes in the same generator: multi-line resume blobs are flattened into single bullets with bare section labels removed, comma-separated skill facts become one skill per bullet (deduped), and a missing company produces `Dear Hiring Team,` instead of `Dear your team hiring team,`.
-
-## Persistence, checkpoints & artifacts
-
-Local development is zero-cost and durable across restarts. Production uses the same code with environment-only switches:
-
-| Concern | Local default | Production switch | Notes |
-| --- | --- | --- | --- |
-| App data (traces, events, sessions, artifact metadata) | SQLite `data/acri.sqlite3` via SQLAlchemy | `ACRI_DB_BACKEND=postgres` + `ACRI_DATABASE_URL` | Use a dedicated app database/role, separate from Langfuse's DB |
-| LangGraph checkpoints (HITL resume) | SQLite file via `AsyncSqliteSaver` | `ACRI_CHECKPOINTER_BACKEND=postgres` + `ACRI_DATABASE_URL` | Persists pending approvals across restarts and workers |
-| Generated artifacts (PDF) | Local `data/artifacts/` | `ACRI_STORAGE_BACKEND=r2` + `R2_*` | S3-compatible API; install `.[storage]` |
+In a second terminal:
 
 ```bash
-pip install -e ".[dev]"                 # SQLite path is included
-pip install -e ".[postgres,storage]"    # production Postgres + R2 drivers
+cd frontend
+copy .env.example .env.local       # Windows
+# cp .env.example .env.local       # macOS/Linux
+npm install
+npm run dev
 ```
 
-Postgres URLs may use the SQLAlchemy driver form (`postgresql+psycopg://...`); the checkpointer converts it to a libpq DSN automatically. `ACRI_CHECKPOINTER_BACKEND=auto` follows `ACRI_DB_BACKEND`; set it to `memory` only for tests. Tables are created on startup (`create_all`) for this single-service deployment; introduce Alembic before multi-version migrations.
+Open `http://localhost:3000`. The workbench includes a local demo and uses the FastAPI proxy
+under `app/api/backend/[...path]`. Demo sessions are browser-only; live sessions are persisted
+through the backend.
 
-When reusing the Compose Postgres server (or any shared server), keep the app separate from Langfuse's own database:
+Useful frontend checks:
 
 ```bash
-docker compose exec langfuse-db psql -U langfuse -c "CREATE ROLE acri_app LOGIN PASSWORD '<strong-password>'"
-docker compose exec langfuse-db psql -U langfuse -c "CREATE DATABASE acri_app OWNER acri_app"
-# .env
-# ACRI_DB_BACKEND=postgres
-# ACRI_DATABASE_URL=postgresql+psycopg://acri_app:<strong-password>@langfuse-db:5432/acri_app
+npm run typecheck
+npm run build
 ```
 
-## Verify
+The browser-facing proxy variables are `BACKEND_URL` and `BACKEND_API_KEY`; they are server-side
+variables and must not be renamed with a `NEXT_PUBLIC_` prefix.
+
+## API
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/health` | Liveness check; always exempt from API-key authentication |
+| `POST` | `/analyze` | Start or resume a tailoring run and create a server-issued trace ID |
+| `POST` | `/approve` | Approve/reject a pending trace or submit reviewer edits |
+| `GET` | `/trace/{trace_id}` | Read trace events, next graph nodes, status, and Langfuse configuration |
+| `GET` | `/finalize/{trace_id}` | Download the approved PDF |
+| `GET` | `/sessions` | List durable workspace snapshots |
+| `GET` | `/sessions/{session_id}` | Read a snapshot |
+| `PUT` | `/sessions/{session_id}` | Create or update a snapshot |
+| `DELETE` | `/sessions/{session_id}` | Delete a snapshot |
+| `GET` | `/artifacts/{artifact_id}` | Download a stored artifact |
+
+Set `APP_API_KEY` to protect non-health endpoints. Send it as `X-API-Key`.
+
+### Analyze example
 
 ```bash
-ruff check . && ruff format --check .
+curl -X POST http://127.0.0.1:8000/analyze ^
+  -H "Content-Type: application/json" ^
+  -d "{\"job_description\":\"Senior Python engineer with FastAPI, PostgreSQL, and LangGraph experience.\",\"resume_text\":\"Python engineer with FastAPI and PostgreSQL experience. Built distributed APIs and reviewable data pipelines.\"}"
+```
+
+PowerShell users can avoid shell escaping with `Invoke-RestMethod` or an API client. The
+request accepts either `job_description` or `job_url`, plus `resume_text`,
+`candidate_facts`, optional `hints`, and a trace ID is always generated by the server.
+
+### Approval and export
+
+```json
+{
+  "trace_id": "<trace-id>",
+  "approved": true,
+  "edits": null,
+  "reviewer": "reviewer-name"
+}
+```
+
+```text
+POST /approve
+GET  /finalize/{trace-id}?font=lato&template=modern&scale=10
+```
+
+`/finalize` returns `409` until the trace is approved. PDF layout parameters:
+
+- `font`: `lato`, `carlito`, `pt-serif`, or `crimson-text`
+- `template`: `modern`, `executive`, or `academic`
+- `scale`: `8.5` through `13`
+
+## Configuration
+
+### Extraction and embeddings
+
+| Variable | Purpose |
+| --- | --- |
+| `LLM_PROVIDER` | Provider adapter, default `openai` |
+| `LLM_API_KEY` | Default provider API key |
+| `LLM_BASE_URL` | OpenAI-compatible base URL |
+| `LLM_MODEL` | Default model |
+| `JOB_EXTRACTOR_*` | Optional provider/model/base URL/API key override for extraction |
+| `EMBEDDING_MODEL` | Sentence-transformer model; blank uses deterministic hashing |
+| `ACRI_STYLE_PASS` | Enables the fact-preserving cover-letter style pass |
+
+With no provider configured, the pipeline uses deterministic fallback extraction and generation.
+To use semantic embeddings, install `.[semantic]`.
+
+### Supported provider families
+
+The LLM client supports OpenAI-compatible APIs and native adapters for Anthropic, Gemini,
+Azure OpenAI, AWS Bedrock, and Cohere. OpenAI-compatible targets include Ollama, vLLM,
+LM Studio, OpenRouter, Groq, Together, Fireworks, Mistral, DeepSeek, Perplexity, LiteLLM,
+and custom `/v1/chat/completions` endpoints.
+
+Use provider-specific keys from `.env.example` or `LLM_*` as the common override. Provider
+integration is code-complete, but live credentials and live provider behavior are not validated
+unless the operator runs them.
+
+## Persistence
+
+| Concern | Local default | Production switch |
+| --- | --- | --- |
+| Application database | SQLite `data/acri.sqlite3` | `ACRI_DB_BACKEND=postgres` + `ACRI_DATABASE_URL` |
+| LangGraph checkpoints | SQLite checkpointer | `ACRI_CHECKPOINTER_BACKEND=postgres` |
+| Generated artifacts | `data/artifacts/` | `ACRI_STORAGE_BACKEND=r2` + `R2_*` |
+| Browser snapshots | `localStorage` | `/sessions` backend API |
+
+```bash
+python -m pip install -e ".[postgres,storage]"
+```
+
+Postgres database URLs may use `postgresql+psycopg://...`; the checkpointer also accepts
+`postgresql://...`. `ACRI_CHECKPOINTER_BACKEND=auto` follows `ACRI_DB_BACKEND`.
+SQLite and local artifacts are suitable for a single host, not horizontally shared replicas.
+
+Startup creates the required SQLAlchemy tables. Before multi-version migrations, add an
+explicit migration tool such as Alembic.
+
+## LLMOps
+
+Langfuse tracing is optional and is activated through `LANGFUSE_PUBLIC_KEY`,
+`LANGFUSE_SECRET_KEY`, and `LANGFUSE_HOST`. `make_tracer()` is a no-op unless configured.
+The Docker Compose stack runs self-hosted Langfuse v2 and a separate Langfuse Postgres database.
+
+MLflow is separate and is used for optional fine-tuning run tracking via
+`MLFLOW_TRACKING_URI`.
+
+Keep API keys, Langfuse secrets, database passwords, and model credentials outside source control.
+
+## Fine-tuning
+
+QLoRA scripts are available for building a job-to-skills dataset, training a compact model,
+running LoRA or merged inference, and benchmarking base versus fine-tuned extraction.
+
+```bash
+python -m pip install -e ".[finetune]"
+
+python fine_tuning/build_dataset.py --out fine_tuning/data
+python fine_tuning/train_qlora.py ^
+  --model Qwen/Qwen2.5-3B-Instruct ^
+  --out fine_tuning/adapter ^
+  --mlflow
+
+python fine_tuning/infer.py ^
+  --model Qwen/Qwen2.5-3B-Instruct ^
+  --adapter fine_tuning/adapter ^
+  --job-description "..."
+
+python fine_tuning/benchmark.py ^
+  --adapter fine_tuning/adapter ^
+  --test fine_tuning/data/test.jsonl ^
+  --out fine_tuning/results
+```
+
+Fine-tuning benchmarks should report held-out precision, recall, F1, p50/p95 latency, and
+tokens/sec. The benchmark is not run in this environment, and [fine_tuning/results.md](./fine_tuning/results.md)
+explicitly records `NOT RUN` rather than inventing metrics.
+
+## Verification
+
+Backend:
+
+```bash
+ruff check .
+ruff format --check .
 mypy src
-pytest -q                 # unit + eval
-python -m eval.run        # extraction precision + hallucination report
+pytest -q
+python -m eval.run
 ```
 
-Coverage target ≥85%; no mocks hiding real failure modes. Evals in `evals/`. Offline, no network/keys needed.
-
-## LLM providers (major providers supported)
-
-Provider-agnostic `LLMClient` (`src/agent/llm/client.py`), select `LLM_PROVIDER` (or `JOB_EXTRACTOR_PROVIDER`):
-
-**OpenAI-compatible** (`/v1/chat/completions`, Bearer): `openai`, `openai-compatible`, `ollama`, `vllm`, `lmstudio`, `openrouter`, `groq`, `together`, `fireworks`, `mistral`, `deepseek`, `perplexity`, `litellm`. Set `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`. Local/keyless: Ollama/vLLM/LM Studio/LiteLLM; local LoRA serving works via `JOB_EXTRACTOR_BASE_URL`. 
-
-**Native adapters** (HTTP via httpx; no provider SDK required): 
-- `anthropic` (`/v1/messages`, `x-api-key`, `ANTHROPIC_API_KEY`, `anthropic-version`)
-- `gemini` (`/v1beta/models/{model}:generateContent`, `GEMINI_API_KEY`/`GOOGLE_API_KEY`)
-- `azure-openai` (`/openai/deployments/{deployment}/chat/completions?api-version=...`, `api-key`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_API_VERSION`)
-- `bedrock` (AWS Bedrock `converse`; optional `boto3` `.[providers]`; `AWS_REGION` + IAM/keys; `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`)
-- `cohere` (`/v2/chat`, `COHERE_API_KEY`)
-- `litellm` (optional `litellm` `.[providers]`, `litellm.acompletion`, falls back to OpenAI-compatible LiteLLM proxy)
-
-Provider key env vars (see `.env.example`); `LLM_API_KEY` overrides. **No secrets committed; prod uses Key Vault/Secrets Manager.** 
-
-**Honesty:** adapters are implemented; **not tested against live provider keys here**. `JobRequirementExtractor` validates output and falls back deterministically. **"all major providers" = major APIs + any OpenAI-compatible/LiteLLM; not literally every model on earth.** 
-
-## LLMOps (Langfuse) + MLflow
-
-- **Langfuse** self-hosted via Docker (`docker-compose.yml`); trace every LLM call (prompt, latency, tokens, cost, output); `LANGFUSE_*` env. `agent.llm.client.LLMClient` wraps calls; `agent.llm.tracing.make_tracer`. No-op when unconfigured. Optional LLM deterministic fallback when no provider key.
-- **MLflow** for fine-tuning tracking (separate); `MLFLOW_TRACKING_URI`.
-- **Not committed:** API keys / model weights with secrets. `.env.example` only. Secrets in prod via **Azure Key Vault** / **AWS Secrets Manager**.
-
-## Fine-tuning proof (QLoRA / PEFT) — reproducible, NOT fabricated
+Frontend:
 
 ```bash
-pip install -e ".[finetune]"          # transformers, peft, trl, bitsandbytes, accelerate, mlflow, datasets; Unsloth optional
-python fine_tuning/build_dataset.py --out fine_tuning/data           # synthetic + curated job→skill JSON; held-out train/val/test; seed=42
-python fine_tuning/train_qlora.py --model Qwen/Qwen2.5-3B-Instruct --out fine_tuning/adapter --mlflow   # QLoRA 4-bit; saves LoRA adapter; fixed seed
-python fine_tuning/infer.py --model Qwen/Qwen2.5-3B-Instruct --adapter fine_tuning/adapter --job-description "..."   # LoRA-adapter inference; --merged for merged serving
-python fine_tuning/benchmark.py --adapter fine_tuning/adapter --test fine_tuning/data/test.jsonl --out fine_tuning/results
+cd frontend
+npm run typecheck
+npm run build
 ```
 
-Benchmark **base vs fine-tuned**: extraction **precision/recall/F1** on held-out test **and** latency **p50/p95** + **tokens/sec**; `results.md` + `metrics.json` + plot. Saved adapter; serve merged or LoRA. **Currently NOT_RUN here; no numbers invented.** See `fine_tuning/results.md`.
+There is no need for live API keys or network access for the deterministic/offline test paths.
+The test suite and evaluation commands describe the project baseline, but pass status should
+be rechecked in a prepared environment after dependency installation.
 
 ## Docker
 
+Build and run the backend directly:
+
 ```bash
 docker build -t agentic-resume .
-docker run --rm -p 8000:8000 agentic-resume     # GET :8000/health
-# production drivers (Postgres + R2) baked into the image
-docker build --build-arg EXTRAS=postgres,storage -t agentic-resume .
-# app + self-hosted Langfuse + Postgres (set secrets in .env; no real secrets committed)
-docker compose up
+docker run --rm -p 8000:8000 agentic-resume
 ```
 
-For Compose, set `ACRI_EXTRAS=postgres,storage` in `.env` to pass the same build arg.
+Build production persistence/storage extras:
 
-Multi-stage, non-root, pinned. `.env.example`. Compose passes provider config + all `JOB_EXTRACTOR_*` overrides, and has a `/health` healthcheck. The API persists to the `acri-data` volume (`/app/data`). Compose Langfuse needs `NEXTAUTH_SECRET`, `SALT`, `LANGFUSE_DB_PASSWORD`, `LANGFUSE_ENCRYPTION_KEY` (32-byte hex), `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`. To use the shared Postgres server for app data, create a separate `acri_app` database/role and set `ACRI_DB_BACKEND=postgres` + `ACRI_DATABASE_URL`.
+```bash
+docker build --build-arg EXTRAS=postgres,storage -t agentic-resume .
+```
 
-## CI
+Run the application plus Langfuse:
 
-`.github/workflows/ci.yml`: on push/PR → checkout → install → `ruff` + `ruff format --check` → `mypy src` → `pytest` (unit + evals) → `python -m eval.run` → `docker build`. Fail on any error. Optional publish on tag. (Added; not run on GitHub here.)
+```bash
+copy .env.example .env       # Windows
+# cp .env.example .env       # macOS/Linux
+docker compose up --build
+```
 
-## Cloud deploy (Azure Container Apps preferred / AWS)
+Set `ACRI_EXTRAS=postgres,storage` in `.env` to include optional Python drivers in the Compose
+build. Compose requires Langfuse database/password/encryption values listed in `.env.example`.
 
-Build image → push to registry → deploy. **Azure Container Apps**: `az containerapp create --image ... --target-port 8000 --env-vars ...`; secrets via **Key Vault** `--secrets` + `keyvaultref`. **AWS**: App Runner / ECS Fargate; secrets via **Secrets Manager**. Expose `/health`. Env: see `.env.example`. **Not executed here; documented.**
+For a fresh deployment, also configure `APP_API_KEY`, persistence variables, provider credentials,
+and secret-storage integration appropriate to the target platform.
+
+## CI and deployment
+
+The GitHub Actions workflow at `.github/workflows/ci.yml` is intended to run linting, formatting,
+type checks, tests, evaluation, and a Docker build. It should be treated as repository automation
+that requires a successful run on GitHub as a verification step.
+
+The container can be deployed to Azure Container Apps, AWS App Runner, ECS/Fargate, or another
+container platform. Production deployments should:
+
+- use a secret manager rather than plain environment files;
+- expose `/health` for platform probes;
+- run Postgres and R2/object storage for shared replicas;
+- put authentication around the frontend/backend if publicly exposed;
+- add database migrations before schema evolution;
+- pin models and provider endpoints for reproducible behavior.
+
+Live Docker builds, Langfuse runtime, live LLM calls, fine-tuning, GitHub Actions, and cloud
+deployments are environment-dependent and should not be reported as complete until they are
+actually exercised.
+
+## Known boundaries
+
+- `/analyze` is synchronous; the frontend does not receive server-side progress streaming.
+- Abort in the browser cancels the client request and is not guaranteed to cancel the server run.
+- SQLite and local artifact storage survive restarts on one host but do not share state across
+  replicas.
+- Session synchronization uses backend-only snapshots plus local-wins merging for IDs that exist
+  in both storage locations.
+- `/trace` exposes trace events and status; it is not an authenticated audit or user-management
+  system.
+- The frontend proxy is not a substitute for application authentication.
+- The fact-grounding and evaluation mechanisms reduce hallucinations but do not mathematically
+  guarantee that every provider, user edit, or browser display is factually correct.
