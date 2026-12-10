@@ -10,6 +10,7 @@ from agent.state import AgentState
 MAJOR = {
     "openai",
     "openai-compatible",
+    "nvidia",
     "azure-openai",
     "anthropic",
     "gemini",
@@ -38,6 +39,29 @@ def test_provider_aliases() -> None:
     assert _norm_provider("claude") == "anthropic"
     assert _norm_provider("google") == "gemini"
     assert _norm_provider("aws") == "bedrock"
+
+
+def test_nvidia_is_default_provider_and_uses_its_api_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for env in (
+        "LLM_PROVIDER",
+        "LLM_API_KEY",
+        "LLM_BASE_URL",
+        "LLM_MODEL",
+        "NVIDIA_API_KEY",
+        "OPENAI_BASE_URL",
+        "AZURE_OPENAI_ENDPOINT",
+    ):
+        monkeypatch.delenv(env, raising=False)
+    monkeypatch.setenv("NVIDIA_API_KEY", "dummy")
+
+    config = LLMConfig.from_env()
+
+    assert config.provider == "nvidia"
+    assert config.api_key == "dummy"
+    assert config.base_url == "https://integrate.api.nvidia.com/v1"
+    assert config.model == "meta/llama-3.1-8b-instruct"
 
 
 def test_is_configured_keyless_and_keyed(monkeypatch: pytest.MonkeyPatch) -> None:

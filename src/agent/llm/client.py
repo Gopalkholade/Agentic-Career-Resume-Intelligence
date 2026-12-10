@@ -16,6 +16,7 @@ class LLMNotConfigured(RuntimeError):
 OPENAI_COMPATIBLE = {
     "openai",
     "openai-compatible",
+    "nvidia",
     "ollama",
     "vllm",
     "lmstudio",
@@ -43,6 +44,7 @@ SUPPORTED_PROVIDERS: tuple[str, ...] = tuple(sorted(OPENAI_COMPATIBLE | NATIVE))
 
 PROVIDER_DEFAULT_BASE_URLS: dict[str, str] = {
     "openai": "https://api.openai.com/v1",
+    "nvidia": "https://integrate.api.nvidia.com/v1",
     "openrouter": "https://openrouter.ai/api/v1",
     "groq": "https://api.groq.com/openai/v1",
     "together": "https://api.together.xyz/v1",
@@ -61,6 +63,7 @@ PROVIDER_DEFAULT_BASE_URLS: dict[str, str] = {
 
 PROVIDER_DEFAULT_MODELS: dict[str, str] = {
     "openai": "gpt-4o-mini",
+    "nvidia": "meta/llama-3.1-8b-instruct",
     "openrouter": "openai/gpt-4o-mini",
     "groq": "llama-3.1-8b-instant",
     "together": "meta-llama/Llama-3.1-8B-Instruct-Turbo",
@@ -81,6 +84,7 @@ PROVIDER_DEFAULT_MODELS: dict[str, str] = {
 # provider -> env vars checked for API key (first match wins; LLM_API_KEY always last)
 PROVIDER_API_KEY_ENV: dict[str, tuple[str, ...]] = {
     "openai": ("OPENAI_API_KEY",),
+    "nvidia": ("NVIDIA_API_KEY",),
     "azure-openai": ("AZURE_OPENAI_API_KEY", "AZURE_OPENAI_KEY"),
     "azure": ("AZURE_OPENAI_API_KEY", "AZURE_OPENAI_KEY"),
     "anthropic": ("ANTHROPIC_API_KEY", "CLAUDE_API_KEY"),
@@ -112,7 +116,7 @@ class LLMConfig:
     api_key: str | None
     base_url: str
     model: str
-    provider: str = "openai"
+    provider: str = "nvidia"
     timeout: float = 60.0
     api_version: str | None = None
     region: str | None = None
@@ -131,7 +135,7 @@ class LLMConfig:
         if not raw_provider and provider_env != "LLM_PROVIDER":
             # Provider-specific override falls back to the global provider.
             raw_provider = os.environ.get("LLM_PROVIDER")
-        provider = _norm_provider(raw_provider or "openai")
+        provider = _norm_provider(raw_provider or "nvidia")
         api_key = _api_key_from_env(provider)
         base_url = (
             os.environ.get(base_url_env)
